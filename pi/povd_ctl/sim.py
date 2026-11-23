@@ -80,6 +80,9 @@ class SimRotor:
         elif kind == 'brake':
             acc = -drag - val * 3.0 if self.omega > 0 else 0
             self.current = -val
+        elif val > 0:                                   # motor current (launch)
+            acc = max(0.0, (val - 2.0 - drag * 2.5) / 0.25)
+            self.current = val
         else:
             acc = -drag if self.omega > 0 else 0
             self.current = 0.0

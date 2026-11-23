@@ -8,7 +8,7 @@ Usage:
     python3 vesc_test.py version                  # firmware + hw name
     python3 vesc_test.py values                   # print telemetry at 5 Hz
     python3 vesc_test.py rpm 3000 --seconds 5     # hold 3000 eRPM for 5 s, then coast
-    python3 vesc_test.py duty 0.05 --seconds 3    # ramp to 5 % duty over 3 s (default --ramp 3), hold 3 s
+    python3 vesc_test.py duty 0.05 --seconds 3    # ramp to 5 % duty over 20 s (default --ramp 20), hold 3 s
     python3 vesc_test.py duty 0.10 --ramp 8 --seconds 10 --ramp_down 5   # soft start and stop
     python3 vesc_test.py duty 0.05 --ramp 0       # step (the old behaviour)
     python3 vesc_test.py current 2.0 --seconds 3  # 2 A motor current for 3 s
@@ -28,7 +28,7 @@ Any set command must be refreshed faster than the VESC timeout (default 1 s); th
 script resends at 20 Hz for --seconds, then sends current 0.
 
 rpm, duty and current ramp linearly from 0 to the value over --ramp seconds
-(default 3) before the hold, and back down over --ramp_down (default 0 = coast).
+(default 20) before the hold, and back down over --ramp_down (default 0 = coast).
 The VESC's own duty ramp (m_duty_ramp_step) is a few ms, so a stepped command
 starts the rotor hard; keep --ramp of several seconds for the rotor.
 """
@@ -216,7 +216,7 @@ def main():
     ap.add_argument("--port", default="/dev/serial0")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--seconds", type=float, default=3.0, help="hold time at the target")
-    ap.add_argument("--ramp", type=float, default=3.0,
+    ap.add_argument("--ramp", type=float, default=20.0,
                     help="seconds to ramp 0 -> target before the hold (rpm/duty/current); 0 = step")
     ap.add_argument("--ramp_down", type=float, default=0.0,
                     help="seconds to ramp target -> 0 after the hold; 0 = coast immediately")

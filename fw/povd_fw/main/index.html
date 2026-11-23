@@ -34,6 +34,7 @@ input.done { border-color: var(--ok); }
   <h1>povd</h1>
   <button id="buck">buck</button>
   <button id="save">save</button>
+  <button id="zero" title="clear revs, enc_a_edges, enc_b_edges, quad_count">zero counts</button>
   <span id="msg"></span>
 </header>
 <main>
@@ -58,7 +59,7 @@ const HINT = {
   time:'hh:mm[:ss] for pattern clock',
   strips_per_blade:'channel c is blade c / strips_per_blade', r0_mm:'radius of the first LED',
   strip_rev:'1 = data enters at the tip', clk_mhz:'t_column_us must stay below column_period_us',
-  slots:'pulse positions per rev on ENC_A', missing:'1 = one position has no magnet (index gap)',
+  slots:'pulse positions per rev on ENC_A (hub disc: 32)', missing:'1 = one position gives no pulse (index gap; hub disc: 1)',
   phase_deg:'rotate the image; line up with pattern index', mirror:'1 = flip rotation sense',
   sim_rpm:'>0 generates ENC_A pulses internally', buck_boot:'1 = strip supply on at boot',
   wifi_pass:'write-only', hostname:'page at http://<hostname>.local',
@@ -134,16 +135,17 @@ async function poll() {
     const over = s.column_period_us > 0 && s.t_column_us > s.column_period_us;
     const rows = [
       ['rpm', s.rpm], ['synced', s.synced], ['revs', s.revs],
-      ['enc_a_edges', s.enc_a_edges], ['enc_b_edges', s.enc_b_edges],
+      ['enc_a_edges', s.enc_a_edges], ['enc_b_edges', s.enc_b_edges], ['quad_count', s.quad_count], ['dir', s.dir],
       ['columns_sent/s', s.columns_sent_s], ['columns_skipped/s', s.columns_skipped_s, s.columns_skipped_s > 0],
       ['t_column_us', s.t_column_us, over], ['column_period_us', s.column_period_us || '-'],
-      ['I_IN_mV', s.I_IN_mV], ['ip', s.ip],
+      ['I_IN_mV', s.I_IN_mV], ['ip', s.ip], ['uptime_s', s.uptime_s], ['reset_reason', s.reset_reason],
     ];
     $('status').innerHTML = rows.map(([k, v, bad]) => `<div class="stat"><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></div>`).join('');
   } catch (e) { msg('no connection'); }
 }
 
 $('buck').onclick = () => setKey('buck', buck ? '0' : '1').then(poll);
+$('zero').onclick = async () => { try { await post('/api/set', 'k=zero&v=1'); msg('counts zeroed'); poll(); } catch (e) { msg(e.message); } };
 $('save').onclick = async () => { try { msg(await post('/api/save', '')); } catch (e) { msg(e.message); } };
 loadConfig();
 poll();

@@ -9,7 +9,7 @@ ESP-IDF, ESP32-S3. Planned structure:
 
 ## Status
 
-- `povd_fw/`: first-light firmware (ESP-IDF). Angle from ENC_A pulses, LCD_CAM DMA to all 8
+- `povd_fw/`: first-light firmware (ESP-IDF). Angle from ENC_A pulses with quadrature direction, LCD_CAM DMA to all 8
   channels, built-in patterns, console with one command per config key, QEMU build. See
   povd_fw/README.md.
 - `bringup/`: Arduino bench sketch (BUCK_EN, pin walk, moving dot, encoder edges).

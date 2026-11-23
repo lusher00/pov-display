@@ -4,9 +4,10 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/povd/pi
-ExecStart=/usr/bin/python3 -m povd_ctl --conf /home/pi/povd/pi/povd.conf
+Environment=PYTHONUNBUFFERED=1
+User=rlush
+WorkingDirectory=/home/rlush/povd/pi
+ExecStart=/usr/bin/python3 -m povd_ctl --conf /home/rlush/povd/pi/povd.conf
 Restart=on-failure
 RestartSec=2
 

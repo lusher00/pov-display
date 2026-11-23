@@ -55,10 +55,10 @@ details summary{cursor:pointer;color:var(--dim);font-size:13px;text-transform:up
   <span id="mode" class="badge m-idle">IDLE</span>
   <span id="simtag" class="badge" style="background:#3b2a5c;display:none">SIMULATION</span>
   <span id="conn">connecting…</span>
-  <button id="estop" title="Applies trip_hard_action">E-STOP</button>
+  <button id="estop" title="0 A: rotor coasts">E-STOP</button>
 </header>
 <div id="trip" class="banner"></div>
-<div id="pause" class="banner"><span id="pausetxt"></span> <button id="resume">Resume</button> <button id="pstop" class="stop">Stop</button></div>
+<div id="pause" class="banner"><span id="pausetxt"></span> <button id="addband" class="go" style="display:none"></button> <button id="resume">Resume</button> <button id="pstop" class="stop">Stop</button></div>
 <main>
 <section>
   <div class="panel">
@@ -113,7 +113,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:13px;text-transform:up
 const $ = id => document.getElementById(id);
 let ws, snap = {}, hist = [], spec = null, cfg = {}, reqId = 0;
 const LIVE = [['rpm','%.0f'],['rpm_cmd','%.0f'],['rpm_vesc','%.0f'],['opr_rpm','%.0f'],['opr_pattern_errors','%s'],['a1x_g','%.3f'],['a1x_deg','%.0f'],['rms_g','%.3f'],
-  ['ns_g','%.3f'],['ns_hz','%.1f'],['ns_tau_s','%.2f'],['slope_n','%.1f'],['motor_current_a','%.1f'],['input_current_a','%.2f'],
+  ['ns_g','%.3f'],['ns_hz','%.1f'],['ns_tau_s','%.2f'],['slope_n','%.1f'],['launching','%s'],['in_band','%s'],['motor_current_a','%.1f'],['input_current_a','%.2f'],
   ['v_in','%.1f'],['duty','%.3f'],['temp_fet_c','%.0f'],['temp_motor_c','%.0f'],['fault','%s'],['imu_rate_hz','%.0f'],
   ['imu_age_s','%.2f'],['vesc_age_s','%.2f'],['vesc_errors','%s'],['log','%s']];
 function fmt(f, v){ if(v===null||v===undefined) return '—'; if(f==='%s') return String(v).split('/').pop();
@@ -142,6 +142,7 @@ function renderSnap(){
   $('simtag').style.display = s.sim?'inline-block':'none';
   const tb=$('trip'); if(s.mode==='trip'){ tb.style.display='block'; tb.textContent='TRIP ('+s.trip_kind+'): '+s.trip_reason; } else tb.style.display='none';
   const pb=$('pause'); if(s.paused){ pb.style.display='block'; $('pausetxt').textContent=s.pause_reason; } else pb.style.display='none';
+  const ab=$('addband'); if(s.paused&&s.suggest){ ab.style.display='inline-block'; ab.textContent='Add '+s.suggest[0]+'-'+s.suggest[1]+' to rpm_avoid and continue'; } else ab.style.display='none';
   let h=''; for(const [k,f] of LIVE){ let cls=''; const v=s[k];
     if(k==='a1x_g'&&v>cfg.vib_1x_limit_g*0.7) cls='warn'; if(k==='rms_g'&&v>cfg.vib_rms_limit_g*0.7) cls='warn';
     if(k==='ns_g'&&v>cfg.vib_nonsync_limit_g*0.7) cls='warn'; if(k==='fault'&&v&&v!=='NONE') cls='bad';
@@ -212,12 +213,16 @@ function line(g,X,Y,xs,ys,col,w=1.6){ g.strokeStyle=col; g.lineWidth=w; g.beginP
   for(let i=0;i<xs.length;i++){ if(ys[i]===null||ys[i]===undefined){st=false;continue;} const x=X(xs[i]),y=Y(ys[i]); if(!st){g.moveTo(x,y);st=true;} else g.lineTo(x,y);} g.stroke(); }
 function hline(g,X,Y,x0,x1,y,col){ g.strokeStyle=col; g.setLineDash([4,4]); g.beginPath(); g.moveTo(X(x0),Y(y)); g.lineTo(X(x1),Y(y)); g.stroke(); g.setLineDash([]); }
 
+function bandsY(g,X,Y,x0,x1,ymax){ g.fillStyle=css('--bad'); g.globalAlpha=0.12;
+  for(const [lo,hi] of (snap.avoid||[])) if(hi>0&&lo<ymax) g.fillRect(X(x0),Y(Math.min(hi,ymax)),X(x1)-X(x0),Y(lo)-Y(Math.min(hi,ymax))); g.globalAlpha=1; }
+function bandsX(g,X,Y,xmax,ymax){ g.fillStyle=css('--bad'); g.globalAlpha=0.12;
+  for(const [lo,hi] of (snap.avoid||[])) if(lo<xmax) g.fillRect(X(lo),Y(ymax),X(Math.min(hi,xmax))-X(lo),Y(0)-Y(ymax)); g.globalAlpha=1; }
 function draw(){
   const now=Date.now()/1000, span=120, H=hist.filter(h=>h.t>now-span);
   // rpm
   { const [g,W,Hh]=setup($('c_rpm')); const xs=H.map(h=>h.t-now);
     const ymax=Math.max(100,...H.map(h=>Math.max(h.rpm||0,h.rpm_cmd||0,h.rpm_target||0)))*1.1;
-    const [X,Y]=axes(g,W,Hh,-span,0,0,ymax,'s','rpm');
+    const [X,Y]=axes(g,W,Hh,-span,0,0,ymax,'s','rpm'); bandsY(g,X,Y,-span,0,ymax);
     line(g,X,Y,xs,H.map(h=>h.rpm_target),css('--dim'),1); line(g,X,Y,xs,H.map(h=>h.rpm_cmd),css('--c2')); line(g,X,Y,xs,H.map(h=>h.rpm),css('--c1')); }
   // vibration
   { const [g,W,Hh]=setup($('c_vib')); const xs=H.map(h=>h.t-now);
@@ -228,7 +233,7 @@ function draw(){
   // resonance map
   { const [g,W,Hh]=setup($('c_map')); const P=hist.filter(h=>h.rpm>50&&h.a1x_g!==null);
     const xmax=Math.max(500,...P.map(h=>h.rpm))*1.05, ymax=Math.max(0.05,...P.map(h=>h.a1x_g))*1.1;
-    const [X,Y]=axes(g,W,Hh,0,xmax,0,ymax,'rpm','g'); g.fillStyle=css('--c1');
+    const [X,Y]=axes(g,W,Hh,0,xmax,0,ymax,'rpm','g'); bandsX(g,X,Y,xmax,ymax); g.fillStyle=css('--c1');
     P.forEach((h,i)=>{ g.globalAlpha=0.25+0.75*i/P.length; g.fillRect(X(h.rpm)-1.5,Y(h.a1x_g)-1.5,3,3); }); g.globalAlpha=1; }
   // spectrum
   { const [g,W,Hh]=setup($('c_spec'));
@@ -255,6 +260,7 @@ function draw(){
 
 $('run').onclick=()=>send({cmd:'run',rpm_target:+$('rpm_target').value,ramp_rate_rpm_s:+$('ramp_rate_rpm_s').value});
 $('hold').onclick=()=>send({cmd:'hold'}); $('stop').onclick=()=>send({cmd:'stop'}); $('pstop').onclick=()=>send({cmd:'stop'});
+$('addband').onclick=()=>{ if(snap.suggest) send({cmd:'avoid_add',lo:snap.suggest[0],hi:snap.suggest[1]}); };
 $('reset').onclick=()=>send({cmd:'reset'}); $('resume').onclick=()=>send({cmd:'resume'}); $('estop').onclick=()=>send({cmd:'estop'});
 $('compute').onclick=()=>send({cmd:'bal_compute',trial_g:+$('trial_g').value,trial_deg:+$('trial_deg').value},showResult);
 $('trim').onclick=()=>send({cmd:'bal_trim'},showResult);

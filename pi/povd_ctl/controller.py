@@ -2,15 +2,16 @@
 
 Modes:
   idle   motor released (0 A)
-  run    rpm_cmd ramps toward rpm_target at ramp_rate_rpm_s (down at decel_rpm_s); ramp can be paused
-  stop   rpm_cmd ramps down at decel_rpm_s, then the rotor is released and coasts to idle
-  trip   a limit was exceeded: trip_action (soft) or trip_hard_action (hard) is applied;
+  run    rpm_cmd ramps from the measured rpm toward rpm_target at ramp_rate_rpm_s; slowing down is a coast; ramp can be paused
+  stop   0 A: the rotor coasts to idle (never braked)
+  trip   a limit was exceeded: 0 A, the rotor coasts;
          stays in trip until reset, which is only accepted once the rotor is below rpm_release
 """
 import math, time, threading, os, csv, collections
 import numpy as np
 from . import analysis as A
 from . import balance as B
+from . import avoid as AV
 
 HIST_HZ = 4.0
 
@@ -42,6 +43,12 @@ class Controller:
         self.oc_since = None
         self.run_t0 = 0.0
         self.slope_override = False
+        self.resume_target = 0.0
+        self.retreat_t = -1e9
+        self.launching = False
+        self.suggest = None        # (lo, hi) band suggested by a retreat
+        self._bands_src = None
+        self._bands = []
         self.clients = 0
         self.no_client_since = time.monotonic()
         self.balance = B.Store(os.path.join(os.path.dirname(cfg.path) or '.', 'balance.json'))
@@ -55,6 +62,36 @@ class Controller:
     def ev(self, msg):
         self.events.append((time.time(), msg))
 
+    def release_rpm(self):
+        return max(self.cfg['rpm_release'], self.cfg['launch_rpm'])
+
+    def bands(self):
+        s = self.cfg['rpm_avoid']
+        if s != self._bands_src:
+            try:
+                self._bands = AV.parse(s)
+            except ValueError:
+                self._bands = []
+                self.ev('rpm_avoid %r not understood; ignored' % s)
+            self._bands_src = s
+        return self._bands
+
+    def avoid_add(self, lo, hi, resume=True):
+        with self.lock:
+            v = AV.add(self.cfg['rpm_avoid'], float(lo), float(hi))
+            self.cfg.set('rpm_avoid', v)
+            self.ev('rpm_avoid = %s' % v)
+            if self.suggest and abs(self.suggest[0] - lo) < 1 and abs(self.suggest[1] - hi) < 1:
+                self.suggest = None
+            if resume and self.mode == 'run' and self.paused:
+                self.paused = False
+                self.rpm_target = self.resume_target
+                self.slope.reset()
+                if self.last:
+                    self.last['slope_n'] = 0.0
+                self.ev('continuing to %.0f rpm, crossing the band at avoid_cross_rpm_s' % AV.clear_target(self.rpm_target, self.bands()))
+            return v
+
     def start_run(self, rpm_target, ramp_rate=None):
         with self.lock:
             if self.mode == 'trip':
@@ -64,23 +101,34 @@ class Controller:
                 self.cfg.set('ramp_rate_rpm_s', ramp_rate)
             if self.mode in ('idle', 'stop'):
                 rpm_now = self.rpm_meas()
-                self.rpm_cmd = max(self.cfg['rpm_start'], rpm_now)
+                self.rpm_cmd = rpm_now          # ramp from where the rotor is; no step
                 self.run_t0 = time.monotonic()
+                if self.cfg['launch_rpm'] > 0 and rpm_now < self.cfg['launch_rpm']:
+                    self.launching = True
+                    self.ev('launch: %.0f A until %.0f rpm' % (self.cfg['launch_current_a'], self.cfg['launch_rpm']))
                 self.slope.reset()
                 self._open_log()
+            if self.cfg['launch_rpm'] > 0 and rpm_target < self.cfg['launch_rpm']:
+                self.ev('rpm_target %.0f is below launch_rpm; using %.0f' % (rpm_target, self.cfg['launch_rpm']))
+                rpm_target = self.cfg['launch_rpm']
             self.rpm_target = rpm_target
             self.mode = 'run'
             self.paused = False
             self.slope_override = False
             self.pause_reason = ''
-            self.ev('run to %.0f rpm at %.0f rpm/s' % (rpm_target, self.cfg['ramp_rate_rpm_s']))
+            self.suggest = None
+            eff = AV.clear_target(rpm_target, self.bands())
+            if eff != rpm_target:
+                self.ev('rpm_target %.0f is inside rpm_avoid; using %.0f' % (rpm_target, eff))
+            self.ev('run to %.0f rpm at %.0f rpm/s' % (eff, self.cfg['ramp_rate_rpm_s']))
             return 'ok'
 
     def hold(self):
         with self.lock:
-            if self.mode == 'run':
+            if self.mode == 'run' and not self.launching:
                 self.rpm_target = self.rpm_cmd
-                self.ev('hold at %.0f rpm' % self.rpm_cmd)
+                eff = AV.clear_target(self.rpm_target, self.bands())
+                self.ev('hold at %.0f rpm' % eff)
             return 'ok'
 
     def resume(self):
@@ -88,6 +136,8 @@ class Controller:
             if self.mode == 'run' and self.paused:
                 self.paused = False
                 self.slope_override = True
+                self.rpm_target = self.resume_target
+                self.suggest = None
                 self.slope.reset()
                 if self.last:
                     self.last['slope_n'] = 0.0
@@ -184,6 +234,7 @@ class Controller:
         if v and v['fault']:
             return self.trip('VESC fault %s' % v['fault_name'], hard=True)
         L = self.last
+        crossing = self.mode == 'run' and (self.launching or AV.band_at(self.rpm_cmd, self.bands()) is not None)
         if L and now - L['t'] < 1.0:
             if L['rms_g'] > c['vib_hard_limit_g']:
                 return self.trip('vibration RMS %.2f g > vib_hard_limit_g' % L['rms_g'], hard=True)
@@ -195,15 +246,26 @@ class Controller:
                 return self.trip('non-synchronous %.2f g at %.1f Hz > vib_nonsync_limit_g' % (L['ns_g'], L['ns_hz']))
             tau = L['ns_tau_s']
             if tau is not None and tau < c['vib_growth_limit_s'] and L['ns_g'] > 0.25 * c['vib_nonsync_limit_g']:
-                return self.trip('non-synchronous vibration growing (x e in %.2f s) at %.1f Hz' % (tau, L['ns_hz']))
-            if (self.mode == 'run' and not self.paused and not self.slope_override
+                why = 'non-synchronous vibration growing (x e in %.2f s) at %.1f Hz' % (tau, L['ns_hz'])
+                if crossing or now - self.retreat_t < 3.0:
+                    pass        # crossing a listed band, or the growth estimate catching up after a retreat;
+                                # vib_nonsync_limit_g above still trips
+                elif c['resonance_action'] == 'retreat' and self.mode == 'run' and not self.paused:
+                    self.retreat(why)
+                else:
+                    return self.trip(why)
+            if (self.mode == 'run' and not self.paused and not self.slope_override and not crossing
                     and L['slope_n'] > c['vib_1x_slope_limit']
                     and L['a1x_g'] > 0.3 * c['vib_1x_limit_g']):
-                self.paused = True
-                self.rpm_target = self.rpm_cmd
-                self.pause_reason = ('1x rising as rpm^%.1f (> vib_1x_slope_limit): resonance ahead. '
-                                     'Resume to continue or Stop.' % L['slope_n'])
-                self.ev('ramp paused: ' + self.pause_reason)
+                why = '1x rising as rpm^%.1f (> vib_1x_slope_limit): resonance ahead' % L['slope_n']
+                if c['resonance_action'] == 'retreat':
+                    self.retreat(why)
+                else:
+                    self.resume_target = self.rpm_target
+                    self.paused = True
+                    self.rpm_target = self.rpm_cmd
+                    self.pause_reason = why + '. Resume to continue or Stop.'
+                    self.ev('ramp paused: ' + self.pause_reason)
         if v:
             if abs(v['motor_current_a']) > c['motor_current_limit_a']:
                 self.oc_since = self.oc_since or now
@@ -234,42 +296,70 @@ class Controller:
                 and now - self.no_client_since > c['ui_deadman_s']:
             return self.trip('no browser connected for %.0f s (ui_deadman_s)' % c['ui_deadman_s'])
 
+    def retreat(self, why):
+        c = self.cfg
+        at = self.rpm_cmd
+        self.resume_target = self.rpm_target
+        self.retreat_t = time.monotonic()
+        self.paused = True
+        self.rpm_target = max(c['rpm_start'], c['launch_rpm'], at - c['resonance_retreat_rpm'])
+        self.suggest = (round(at), round(at + c['resonance_band_rpm']))
+        self.pause_reason = ('%s at %.0f rpm. Retreated to %.0f. Add %d-%d to rpm_avoid and continue, '
+                             'Resume (no further pauses this run), or Stop.'
+                             % (why, at, self.rpm_target, self.suggest[0], self.suggest[1]))
+        self.ev('retreat: ' + self.pause_reason)
+
     # ------------------------------------------------------------------ output
     def drive(self, dt):
         c = self.cfg
         pp, ratio = c['motor_pole_pairs'], c['belt_ratio']
-        if self.mode == 'run':
-            if not self.paused:
-                if self.rpm_cmd < self.rpm_target:
-                    self.rpm_cmd = min(self.rpm_target, self.rpm_cmd + c['ramp_rate_rpm_s'] * dt)
-                elif self.rpm_cmd > self.rpm_target:
-                    self.rpm_cmd = max(self.rpm_target, self.rpm_cmd - c['decel_rpm_s'] * dt)
-            if self.rpm_target < c['rpm_release'] and self.rpm_cmd <= c['rpm_release']:
-                self.mode = 'stop'
+        if self.mode != 'run':
+            self.launching = False
+        if self.mode == 'run' and self.launching:
+            rpm = self.rpm_meas()
+            self.rpm_cmd = rpm
+            if rpm >= c['launch_rpm']:
+                self.launching = False
+                self.slope.reset()
+                if self.last:
+                    self.last['slope_n'] = 0.0
+                self.ev('launch done at %.0f rpm in %.1f s; rpm control' % (rpm, time.monotonic() - self.run_t0))
+            elif time.monotonic() - self.run_t0 > c['launch_timeout_s']:
+                self.trip('launch reached only %.0f rpm in %.0f s (launch_timeout_s)' % (rpm, c['launch_timeout_s']))
+                return
             else:
+                self.vesc.set_command('current', c['launch_current_a'])
+                return
+        if self.mode == 'run':
+            bands = self.bands()
+            tgt = AV.clear_target(self.rpm_target, bands)
+            cross = AV.band_at(self.rpm_cmd, bands) is not None
+            up = max(c['ramp_rate_rpm_s'], c['avoid_cross_rpm_s']) if cross else c['ramp_rate_rpm_s']
+            if self.rpm_target < self.release_rpm() and self.rpm_cmd <= self.release_rpm():
+                self.mode = 'stop'
+            elif self.rpm_cmd > tgt + 1.0:
+                # slowing down is always a coast (0 A): no braking torque on the hub threads, no regen.
+                # Allowed while paused (retreat). rpm control resumes once the rotor has dropped to the target.
+                self.rpm_cmd = max(tgt, min(self.rpm_cmd, self.rpm_meas()))
+                self.vesc.set_command('current', 0.0)
+                return
+            else:
+                if self.rpm_cmd < tgt and not self.paused:
+                    self.rpm_cmd = min(tgt, self.rpm_cmd + up * dt)
+                elif self.rpm_cmd > tgt:
+                    self.rpm_cmd = tgt
                 self.vesc.set_command('rpm', self.rpm_cmd * ratio * pp)
                 return
-        if self.mode == 'stop' or (self.mode == 'trip' and self.trip_kind == 'soft' and c['trip_action'] == 'ramp_down'):
-            self.rpm_cmd = max(c['rpm_release'], min(self.rpm_cmd, self.rpm_meas() + 50) - c['decel_rpm_s'] * dt)
-            if self.rpm_cmd > c['rpm_release'] or self.rpm_meas() > c['rpm_release'] * 1.2:
-                self.vesc.set_command('rpm', self.rpm_cmd * ratio * pp)
-            else:
-                self.vesc.set_command('current', 0.0)
-                if self.mode == 'stop' and self.rpm_meas() < 30:
-                    self.mode = 'idle'
-                    self.ev('idle')
-                    self._close_log()
-            return
-        if self.mode == 'trip':
-            action = c['trip_hard_action'] if self.trip_kind == 'hard' else c['trip_action']
-            self.rpm_cmd = 0.0
-            if action == 'brake' and self.rpm_meas() > c['rpm_release']:
-                self.vesc.set_command('brake', c['brake_current_a'])
-            else:
-                self.vesc.set_command('current', 0.0)
-            if self.rpm_meas() < 30:
+        # stop and every trip: 0 A, the rotor coasts
+        self.rpm_cmd = 0.0
+        self.vesc.set_command('current', 0.0)
+        if self.rpm_meas() < 30:
+            if self.mode == 'stop':
+                self.mode = 'idle'
+                self.ev('idle')
+            if self.mode in ('idle', 'trip'):
                 self._close_log()
-            return
+        return
         self.rpm_cmd = 0.0
         self.vesc.set_command('current', 0.0)
 
@@ -420,6 +510,8 @@ class Controller:
         now = time.monotonic()
         return dict(
             mode=self.mode, paused=self.paused, pause_reason=self.pause_reason,
+            avoid=self.bands(), suggest=self.suggest, launching=self.launching,
+            in_band=AV.band_at(self.rpm_cmd, self.bands()) is not None,
             trip_kind=self.trip_kind, trip_reason=self.trip_reason,
             rpm_target=round(self.rpm_target, 1), rpm_cmd=round(self.rpm_cmd, 1),
             rpm=round(self.rpm_meas(), 1), rpm_vesc=round(self.rpm_vesc(), 1),

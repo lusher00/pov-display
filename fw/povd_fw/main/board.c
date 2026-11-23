@@ -26,7 +26,7 @@ void board_init(void)
 {
     gpio_config_t io = {
         .pin_bit_mask = 1ULL << PIN_BUCK_EN,
-        .mode = GPIO_MODE_OUTPUT,
+        .mode = GPIO_MODE_INPUT_OUTPUT,          // input enabled so "pins" can read it back
     };
     gpio_set_level(PIN_BUCK_EN, 0);
     gpio_config(&io);

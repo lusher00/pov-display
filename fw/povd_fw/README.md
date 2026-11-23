@@ -14,7 +14,13 @@ in this version.
    "ESP-IDF: Select Current ESP-IDF Version".
 2. File > Open Folder: `povd/fw/povd_fw`.
 3. In the status bar: set the target to `esp32s3`, set the port to the S3-Zero's USB port
-   (/dev/cu.usbmodem...), then Build, Flash (UART method), Monitor.
+   (/dev/cu.usbmodem...).
+4. Terminal > Run Build Task...: **povd: build, flash, monitor** (`.vscode/tasks.json`). It runs
+   `idf.py build flash monitor` with the port from `idf.port`.
+
+The Flash button on its own writes whatever is already in `build/`; it does not rebuild. VS Code's
+generic "build active file" task (arm-none-eabi-gcc) is not the ESP-IDF build and fails on
+`stdio.h`. If the flash cannot connect: hold BOOT, tap RST, release BOOT, flash, tap RST.
 
 From an ESP-IDF terminal instead:
 
@@ -42,8 +48,8 @@ write-only: it is never sent back to the page.
 API, for scripts and the Pi:
 
     GET  /api/config                 all keys except wifi_pass: [{"k","t","v","lo","hi"}, ...]
-    GET  /api/status                 {"rpm","synced","revs",...,"ip"}
-    POST /api/set    k=<key>&v=<value>   (also k=buck, k=time)
+    GET  /api/status                 {"rpm","synced","revs","enc_a_edges","enc_b_edges","quad_count","dir",...,"uptime_s","reset_reason"}
+    POST /api/set    k=<key>&v=<value>   (also k=buck, k=time, k=zero)
     POST /api/save
 
     curl -d 'k=pattern&v=rings' http://192.168.1.116/api/set
@@ -58,7 +64,7 @@ From `hw/povd-hub/povd-hub.kicad_pcb`, U5:
 | GPIO | Net | Use |
 |---|---|---|
 | IO1 | I_IN | INA240 output, ADC1 ch0 (`i`, `status`) |
-| IO2 | ENC_B | edge count only (`status`) |
+| IO2 | ENC_B | edge count and quadrature phase against ENC_A (direction) |
 | IO3 | ENC_A | angle pulses, falling edge |
 | IO4 | BUCK_EN | 5 V / 15 A strip supply, low at boot |
 | IO5 | LCD_PCLK | strip clock, buffered by U7 to CLK1..CLK8 |
@@ -79,8 +85,13 @@ Commands:
 - `show`: all config keys
 - `save`, `defaults`, `restart`
 - `buck 0|1`: strip supply off/on (BUCK_EN). Off at boot unless `buck_boot 1` is saved.
-- `status`: rpm, sync, revs, ENC_A/ENC_B edge counts, columns sent and skipped per second
-  (since the last `status`), column period vs bus time, buck state, I_IN
+- `status`: rpm, sync, revs, ENC_A/ENC_B edge counts (both edges: 62 per rev each on the hub
+  disc), `quad_count` (net quadrature count, 120 per rev) and `dir` (CW / CCW seen from the front), columns sent and skipped per second
+  (since the last `status`), column period vs bus time, buck state, I_IN, uptime and the
+  reason for the last reset (a brownout or watchdog reset also turns the buck off)
+- `zero`: clears revs, the edge counts and `quad_count` (also the **zero counts** button on the page)
+- `pins`: raw ENC_A / ENC_B / BUCK_EN levels, 20 samples over 2 s; block and unblock a sensor
+  while it runs to check the wiring
 - `i`: I_IN in mV
 - `wifi`: network, IP and page address; `wifi <ssid> [password]` joins and saves
 - `uart`: sends a string on OPT_TX and checks it arrives on OPT_RX (jumper TP16 to TP17)
@@ -112,13 +123,19 @@ Output
 - `color` (ffffff): RRGGBB for `solid`.
 
 Angle
-- `slots` (1): pulse positions per revolution on ENC_A.
-- `missing` (0): 1 when one position has no magnet. The gap (a period more than 1.5 x the slot
-  period) marks the index; the pulse after it is angle 0. The pulley's 5-1 pattern is
-  `slots 5`, `missing 1`.
+- `slots` (32): pulse positions per revolution on ENC_A. The hub's encoder disc has 32 pitches of
+  11.25 deg with two posts merged into one long post (31 posts), so ENC_A gives 31 falling edges
+  per rev and one double-length gap: `slots 32`, `missing 1`.
+- `missing` (1): 1 when one position gives no pulse. The gap (a period more than 1.6 x the
+  average slot period) marks the index; the pulse after it is angle 0. The pulley's 5-1 pattern
+  is `slots 5`, `missing 1`.
+  A config saved in flash overrides these defaults: on a board saved with the old values, set
+  `slots 32`, `missing 1` once and `save`.
   With `missing 0`, slot 0 is wherever counting started; `slots 1` is one index pulse per rev.
 - `phase_deg` (0): rotates the image. Use `pattern index` (one radial line at angle 0) to line up.
-- `mirror` (0): 1 flips the rotation sense if the image comes out mirrored.
+- `mirror` (0): 1 flips the rotation sense if the image comes out mirrored. The direction of
+  rotation itself comes from the quadrature phase of ENC_A and ENC_B (`dir` in `status`); when
+  the rotor turns the other way the angle runs in reverse without touching `mirror`.
 - `sim_rpm` (0): above 0, ENC_A pulses are generated internally at this rpm (the real input is
   ignored). On the bench this makes the strips step through columns as if spinning.
 
@@ -189,7 +206,9 @@ QEMU (no LCD_CAM, ADC or PSRAM); use `qemu.sh`.
 
 - `main/main.c`: startup order (buck off first, config, angle, output, render, console)
 - `main/config.c`: config keys, ranges, defaults, NVS storage
-- `main/angle.c`: ENC_A pulse handling, missing-pulse index, angle extrapolation, `sim_rpm`
+- `main/angle.c`: ENC_A/ENC_B edge interrupts, quadrature direction, missing-pulse index,
+  index-to-index rpm, learned slot angles, angle extrapolation, `sim_rpm`
+- `.vscode/tasks.json`: the build, flash, monitor task
 - `main/leds.c`: i80 bus, DMA buffers, column output task (core 1, never blocks while
   displaying), 8x8 bit transpose
 - `main/render.c`: patterns and polar mapping, `view`
@@ -214,5 +233,21 @@ it reaches a new column (and the previous DMA transfer has finished) it transpos
 into an internal-RAM DMA buffer (64 bits in, 8 bus bytes out, MSB first) and starts the transfer.
 Columns the rotor passes during a transfer are skipped and counted.
 
-Angle: each ENC_A pulse records its time and slot; between pulses the angle is extrapolated
-from the last slot period, capped at the next slot (two slots before the missing one).
+Angle (`angle.c`):
+- Both encoder inputs interrupt on both edges. `enc_a_edges` and `enc_b_edges` count them (62
+  per rev each on the hub disc), signed by direction; `zero` clears them.
+- A quadrature table on the two levels gives `quad_count` (120 per rev: 4 counts are lost each
+  time the long post passes a sensor) and `dir`, which changes only after 8 net counts the other
+  way.
+- ENC_A falling edges are the timing pulses. The slot period is a running average of 8. A period
+  over 1.6 x that average is the index gap. Two gaps in a row cannot happen on the disc, so that
+  case resets the average instead (the earlier scheme compared with the previous period only and
+  halved it at a gap, so one false gap made every following pulse look like a gap).
+- rpm is measured index to index, one value per revolution.
+- The printed disc's posts are not evenly spaced. During steady revolutions (within 2 % of the
+  one before) the firmware learns each slot's angle as time-since-index / revolution period,
+  averaged; the angle between pulses is that learned angle plus time / revolution period, capped
+  at the next slot. Until a table is learned (or with more than 64 slots) it falls back to even
+  spacing and the average slot period.
+- Interrupt handlers use no floating point (the S3 panics on FPU use in an ISR), read the pin
+  levels from the GPIO input register, and keep their table in DRAM.

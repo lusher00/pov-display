@@ -38,6 +38,46 @@ Outer loop on rotor rpm (`rotor_speed.py`, kp 2, ki 4):
 | duty 0.10 | — | as above | 2850 eRPM steady, same as yesterday: observer and motor fine |
 | rpm 7000 (VESC loop) | — | as above | 7000 ±4, 1.55 A, 0.28 A in: clean |
 
+## 2026-11-21 / 22: rough band at 180–300 rotor rpm, cause and fix
+
+Symptom: rough running between about 2700 and 4400 eRPM (180–300 rotor rpm), clean above.
+povd_ctl hard-tripped at 3.56 g RMS about 250 rpm into a 50 rpm/s ramp. No blades fitted.
+Supply: 60 V / 20 A bench supply, 43.5 V at the VESC.
+
+`vesc_test.py rpm 2960 / 3700 / 4440`, belt on:
+- up to 2700 eRPM: 2.4 A, tracking;
+- 2700–3600 eRPM: speed stalled, motor current rose steadily from 2.5 A to 73 A, then the
+  rotor jumped to 7077 eRPM and the current fell to 2.6 A. That jump is the 3.56 g event;
+- 4440 eRPM hold: 2.5 A, steady.
+
+Current rising with no torque means the VESC's rotor angle was wrong in that band.
+Lowering Sensorless ERPM to 2000 moved the start of the rough band down to 1800 eRPM, so
+the observer was the bad angle source below about 4400 eRPM. Sensorless duty runs were
+rough in the same band.
+
+Fix, applied together (not separated):
+1. reran the FOC wizard: R 5.93 mΩ, L 20.4 µH, Lq-Ld 6.43 µH, flux linkage 4.77 mWb, hall sensors;
+2. Phase Filter Enable off (Flipsky 75200);
+3. current limits set again after the wizard (it wrote Motor Current Max 212 A): 30 / -30 / 60 A
+   motor, 16 / -1 A battery, for the 60 V 20 A supply.
+
+After: `rpm 2960` and `rpm 3700` hold within ±20 eRPM at 2.6–2.9 A, flat through the whole
+ramp from 600 eRPM. The low-speed limit noted on 2026-10-29 below no longer applies.
+
+The wizard also set the battery cutoffs for a 12-cell pack. With the supply at 23.9 V the
+VESC then held the current at zero with no fault, and povd_ctl tripped on rpm tracking.
+Cutoffs set to 18 / 16 V. The hub board and the VESC share the supply at 42.0 V (the hub's
+input TVS limits it; see `docs/hub-board.md`).
+
+povd_ctl changes from this session: `rpm_avoid` bands and `resonance_action = retreat`;
+Run ramps from the measured rpm (no step to `rpm_start`); stop, trips and slow-downs always
+coast (no braking, for the hub threads and the supply); optional current launch
+(`launch_rpm`, off); runs at boot as the `povd-ctl` systemd service.
+
+Hub board, same session: the firmware panicked on the first ENC_A edge (float compare in the
+interrupt handler). Fixed; both optical inputs count 62 edges per rev, quadrature gives about
+120 counts per rev with a steady direction.
+
 ## What the map says so far
 
 **The supply, not the VESC, set the first limit.** A bench supply's regulation
@@ -48,6 +88,7 @@ max 8 A keeps the VESC from asking for more than the supply has; a 2200–4700 �
 63 V electrolytic at the VESC input covers the supply's response time. Not yet
 fitted.
 
+*(Superseded 2026-11-22: fixed by re-detection and phase filter off, see above.)*
 **The VESC speed loop is not usable below about 4000 eRPM** with the current
 PID and the sensorless observer. 7000 is clean. `rpm_start` in `povd.conf` is
 150 rotor rpm = 2200 eRPM, inside the hunting band; either raise it to ~300 or

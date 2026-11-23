@@ -24,6 +24,7 @@ void app_main(void)
 #endif
     printf("\npovd hub firmware. 'help' lists commands, 'show' the config. buck is %s.\n",
            buck_get() ? "on" : "off");
+    printf("reset reason: %s\n", reset_reason_str());
     if (!cfg.wifi_ssid[0]) printf("wifi is off: wifi \"<ssid>\" \"<password>\" to join your network\n");
     console_start();
 }

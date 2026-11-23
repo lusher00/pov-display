@@ -81,7 +81,7 @@ Firmware reads the input current and scales global brightness so the 5 V load st
 - Schmitt: 74LVC1G17 at 3V3, then to GPIO.
 - ESD: PESD5V0S1BL on each input.
 
-Decode: 31 posts, 124 edges and 120 net counts per revolution, index from the high pulse ~3x longer than the others. At 188.4375 deg sensor spacing the count runs negative; swap A/B in firmware.
+Decode: 31 posts, 124 edges and 120 net counts per revolution, index from the high pulse ~3x longer than the others. Measured on the bench (2026-11-22): 62 edges per rev on each input, `quad_count` about 120 per rev, direction steady. Firmware settings: `slots 32`, `missing 1` (ENC_A falling edges: 31 pulses and one double gap). At 188.4375 deg sensor spacing the count runs negative; swap A/B in firmware.
 
 ## 6. ESP32-S3-Zero pin map
 
@@ -211,9 +211,27 @@ Run `python3 hw/povd-hub/calc/buck_calc.py`; output in `calc/buck_calc_output.tx
 
 ## 9. Open items
 
-1. Board size and standoff positions on top of the hub (84 x 70 mm now; check the hole pattern against the hub).
-2. Encoder sensor type (open-collector, phototransistor, push-pull) to set R36/R38.
-3. LED type (APA102 vs SK9822) and exact count per strip.
-4. S3-Zero footprint: corrected to the Waveshare drawing (15.24 mm rows, TX/RX/IO13 order). Check against a real module; choose header height for the stack.
-5. Confirm LM5145, BSC028N06LS3, inductor and polymer cap stock at JLC.
-6. Run the LM5145 Quickstart Calculator on the final L and Cout.
+None. Closed during rev A build and bring-up (Nov 2026):
+
+1. Board size and standoffs: 84 x 70 mm, hole pattern checked against the hub.
+2. Encoder sensor: A3144 open-collector hall switch; R36/R38 stay 4.7 kOhm to the JP2 rail (3V3).
+3. LEDs: SK9822, 62 per strip (0.5 m).
+4. S3-Zero footprint: checked against a real module; the board's first firmware is running on it.
+5. Parts stock: boards assembled.
+6. LM5145 Quickstart Calculator run on the final L and Cout.
+
+## 10. Rev B changes
+
+Found during rev A assembly and bring-up:
+
+- D1 (SMCJ40A, unidirectional) uses the bidirectional Device:D_TVS symbol. Pad 1 (silk cathode mark) is on GND, so the part has to go in opposite to the silkscreen on rev A. Use a unidirectional TVS symbol with K on VIN24_PRE.
+- D1 voltage: the input spec is 42 V, and the SMCJ40A has a 40 V standoff (44.4 V breakdown min). Rev A runs at 42.0 V with 2.4 V of margin and must not be fed more. Pick a TVS with standoff >= 45 V whose clamp at the expected surge current stays under the 65 V parts (LM74700, LMR51610).
+- Add a status LED on every rail: +24V_IN, +5V_LOGIC, +3V3 (rev A only has D3 on +5V).
+- Keep all tall parts on one side: the S3-Zero on headers and the vertical Micro-Fits are on top and C5 (8 x 10 mm can) is on the bottom, which makes the assembly over 1 in tall. Solder the S3-Zero down by its castellations and use a low-profile C5.
+- More mounting holes: four for the board, a separate set for a cap.
+- J2/J3: replace with one 4-pin connector per LED strip, 8 in all, 4 on each side edge. Pinout per connector: +5V, CLK, DAT, GND. Each strip unplugs on its own and all 8 cables are identical. Fit along a 70 mm edge: the space between the corner mounting-hole keepouts is about 52 mm once the corner GND test points come off that edge. Candidates (KiCad courtyard length along the edge):
+  - Micro-Fit 3.0 2x2 right-angle SMT, Molex 43045-0410 (Connector_Molex:Molex_Micro-Fit_3.0_43045-0410_2x02-1MP_P3.00mm_Horizontal): 15.2 mm, so 4 need about 61 mm plus gaps. Does not fit a 70 mm edge; needs the board about 80 mm tall or the corner holes moved. Same housings/terminals as rev A cables (43025-0400, 43030), 5 A per pin.
+  - JST PH 4-pin right-angle SMT, S4B-PH-SM4-TB (Connector_JST:JST_PH_S4B-PH-SM4-TB_1x04-1MP_P2.00mm_Horizontal): 13.2 mm, 4 need about 53 mm with no gaps, just fits. 2 A per pin: enough for a strip at about 20 % brightness, not for full white on a 62-LED strip.
+  - JST XH right-angle is through-hole only, so not placed on a JLC SMT-only order.
+  KiCad names right-angle parts "Horizontal". Stay SMT.
+- Test points: fewer of them. Drop TP3-TP6 (corner GND points on the connector edges); GND is available on the corner M3 mounting holes H1, H3, H4. The ones kept get Keystone 5015 loops on signals and larger loops for +24V and GND.

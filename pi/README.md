@@ -2,8 +2,9 @@
 
 Runs on the Pi Zero 2 W next to the rotor:
 
-- Speed control: ramps the VESC in rpm mode from the web UI.
+- Speed control: ramps the VESC in rpm mode from the web UI. The rotor is never braked: stops, trips and slow-downs are a coast.
 - Protection: watches vibration from an MPU-6050 plus the VESC telemetry, and cuts the ramp or the run when something goes wrong.
+- Resonance avoidance: backs off a resonance found during a ramp, and crosses listed rpm bands quickly without dwelling in them.
 - Balancing: single-plane balancing with a vector method (once-per-rev sensor fitted) or a 4-run method (no sensor).
 - Web UI: live plots on port 8080.
 
@@ -11,6 +12,13 @@ Runs on the Pi Zero 2 W next to the rotor:
 python3 -m povd_ctl                 # real hardware, config in ./povd.conf
 python3 -m povd_ctl --sim           # simulated rotor, VESC, IMU and once-per-rev sensor
 python3 -m pytest -q tests          # protocol, analysis and balance maths
+```
+
+Copy to the Pi from the Mac (ssh host `rp0-pov-0`):
+
+```
+ssh rp0-pov-0 'mkdir -p ~/povd'
+scp -r ~/povd/pi ~/povd/tools rp0-pov-0:~/povd/
 ```
 
 Every setting is a key in `povd.conf`. The same key names are used as labels in the UI, in the CSV log headers and in the websocket messages.
@@ -75,10 +83,14 @@ Run at boot:
 
 ```
 sudo cp systemd/povd-ctl.service /etc/systemd/system/
+sudo systemctl daemon-reload
 sudo systemctl enable --now povd-ctl
 ```
 
-The unit assumes the repo is at `/home/pi/povd` and the user is `pi`; edit it if not.
+- The unit is written for user `rlush` with the repo at `/home/rlush/povd`; edit it if not.
+- It starts in idle at every boot and restarts after a crash. The motor does nothing until Run.
+- Logs: `journalctl -u povd-ctl -f`.
+- The service holds the VESC serial port. Before using `tools/vesc_test.py`: `sudo systemctl stop povd-ctl`; afterwards `sudo systemctl start povd-ctl`.
 
 ## Bench scripts (`../tools/`)
 
@@ -95,21 +107,102 @@ Stand-alone checks for each piece of hardware, no `povd_ctl` needed. `scp` them 
 
 ## VESC Tool settings
 
-- **App Settings > General > App to Use:** UART. **UART baud:** 115200 (= `vesc_baud`).
-- **App Settings > General > Timeout:** 500 ms; **Timeout Brake Current:** 0 A. The Pi resends the rpm command `keepalive_hz` times a second. If the Pi, the program or the UART stops, the VESC releases the motor after 500 ms.
-- **Motor Settings > General > Max ERPM:** set to `rpm_max × belt_ratio × motor_pole_pairs` plus a margin. This is a hard ceiling that doesn't depend on the Pi.
-- **Battery current min (regen):** if the VESC runs from a power supply rather than a battery, set this close to 0 (`tools/vesc_test.py limits --batt_min -1 --store` does it over UART). Regen on a stop or a trip will otherwise push the supply voltage up. Leave `trip_action` and `trip_hard_action` as `ramp_down` / `coast` unless the supply can absorb regen.
-- **Battery current max:** below the bench supply's current limit (8 A for a 10 A supply) so the VESC limits itself before the supply folds back and the bus sags into UNDER_VOLTAGE.
-- Tune the speed PID (Motor Settings > PID Controllers) so the rotor follows `ramp_rate_rpm_s` without overshoot.
+Menu names are from the VESC Tool mobile app: **Motor Cfg** has two dropdowns, a section (General, FOC, PID Controllers, ...) and a page inside it.
+
+**Motor detection.** Run the FOC setup wizard (Setup Motors FOC) once, and again after any change to the motor, its wiring or the VESC. It measures resistance, inductance and flux linkage and builds the hall sensor table. Values measured on this rotor (Flipsky 7070, 2026-11-22): R 5.93 mΩ, L 20.4 µH, Lq-Ld 6.43 µH, flux linkage 4.77 mWb, sensors: hall.
+
+The wizard overwrites the current limits (it set Motor Current Max to 212 A) and the battery cutoffs. Set them again afterwards.
+
+| Where | Setting | Value | Why |
+|---|---|---|---|
+| General > Current | Motor Current Max | 30 A | test limit without blades |
+| General > Current | Motor Current Max Brake | -30 A | motor-side limit; does not by itself push current into the supply |
+| General > Current | Absolute Maximum Current | 60 A | fault threshold on instantaneous phase current; about 2 x Motor Current Max |
+| General > Current | Battery Current Max | 16 A | 80 % of the 20 A bench supply, so the VESC limits before the supply does |
+| General > Current | Battery Current Max Regen | -1 A | a bench supply cannot absorb current |
+| General > Voltage | Battery Voltage Cutoff Start / End | 18 V / 16 V | the cutoffs protect a battery; on a bench supply they only need to be below the lowest supply setting. Below Cutoff End the VESC holds the current at zero and reports no fault |
+| General > RPM | Max ERPM | `rpm_max × belt_ratio × motor_pole_pairs` plus a margin | hard ceiling that does not depend on the Pi |
+| FOC | Sensor Mode | Hall Sensors | as detected; the VESC uses the halls below Sensorless ERPM and its observer above |
+| FOC | Phase Filter Enable | off | the Flipsky 75-series hardware has no usable phase filters; with it on, the observer loses the rotor angle at low speed |
+| PID Controllers | Speed PID: Allow Braking | off | the speed PID then never applies braking torque (hub threads, regen) |
+| App Cfg > General | App to Use | UART, 115200 baud (= `vesc_baud`) | |
+| App Cfg > General | Timeout / Timeout Brake Current | 500 ms / 0 A | if the Pi, the program or the UART stops, the VESC releases the motor after 500 ms |
+
+- **Shared supply:** the hub board and the VESC run from one supply at 42.0 V. Do not go higher: the hub's input TVS (SMCJ40A) starts conducting at 44.4 V.
+- `tools/vesc_test.py limits --batt_max 16 --batt_min -1 --store` writes the battery current limits over UART instead.
+- povd_ctl never commands braking. With Battery Current Max Regen at -1 A and Allow Braking off, the VESC cannot brake hard on its own either.
+- Check after any change (service stopped): `python3 ~/povd/tools/vesc_test.py rpm 2960 --seconds 10` and `rpm 3700`. The motor current must stay flat (about 2.7 A with the belt on, no blades) through the whole ramp and hold. A current that climbs while the speed stalls means the VESC has lost the rotor angle: rerun detection and check the phase filter setting. See `BENCH_LOG.md`, 2026-11-22.
+- Symptom "Run does nothing, 0 A, no fault, then an rpm-tracking trip": check `v_in` in the live table against the battery cutoffs.
+
+## Web UI (port 8080)
+
+Every label is the config key, CSV column or websocket field of the same name.
+
+**Header**
+- Mode badge: `IDLE`, `RUN`, `STOP` or `TRIP`, plus `(PAUSED)` while the ramp is held.
+- `SIMULATION` badge when started with `--sim`.
+- **E-STOP** (also the space bar): hard trip, 0 A, rotor coasts.
+- Red banner: the trip kind and reason. It stays until **Reset trip**.
+- Pause banner: why the ramp paused or retreated, with **Add X-Y to rpm_avoid and continue** (retreat only), **Resume** and **Stop**.
+
+**Speed**
+- `rpm_target`: rotor rpm to ramp to. `ramp_rate_rpm_s`: speed-up rate.
+- **Run** starts or retargets. **Hold** freezes the target at the current command. **Stop** sets 0 A (coast). **Reset trip** clears a trip once the rotor is below `rpm_release`.
+
+**Live** (updated 10 times a second)
+
+| Row | Meaning |
+|---|---|
+| `rpm` | rotor rpm used by the controller: from the once-per-rev pulses when one arrived in the last second, else `rpm_vesc` |
+| `rpm_cmd` | rotor rpm currently commanded to the VESC (the ramp position) |
+| `rpm_vesc` | rotor rpm from the VESC: eRPM ÷ `motor_pole_pairs` ÷ `belt_ratio` |
+| `opr_rpm` | rotor rpm from the hall pulses on the big gear (4 pulses + 1 gap per rev); keeps its last value after the rotor stops |
+| `opr_pattern_errors` | revolutions whose pulse pattern did not match `opr_positions` / `opr_missing`; should stay near 0 |
+| `a1x_g` | vibration amplitude at exactly rotor speed (1x), in g: the unbalance signal |
+| `a1x_deg` | phase of the 1x vibration relative to the once-per-rev index; `—` without index pulses |
+| `rms_g` | broadband vibration RMS, 2–200 Hz, in g |
+| `ns_g` | largest spectrum peak that is not at 1x or a harmonic (non-synchronous), in g |
+| `ns_hz` | frequency of that peak |
+| `ns_tau_s` | time for `ns_g` to grow by e (2.7 x) at its current rate; `—` when it is not growing |
+| `slope_n` | exponent N in a1x ∝ rpm^N over the last 150 rpm of ramp; 2 is plain unbalance, larger means a resonance is ahead |
+| `launching` | true while the motor is on `launch_current_a` (only with `launch_rpm` > 0) |
+| `in_band` | true while `rpm_cmd` is inside an `rpm_avoid` band |
+| `motor_current_a`, `input_current_a` | VESC motor (phase) current and supply current |
+| `v_in`, `duty` | VESC supply voltage and PWM duty |
+| `temp_fet_c`, `temp_motor_c` | VESC MOSFET and motor temperature |
+| `fault` | VESC fault code name; `NONE` when healthy |
+| `imu_rate_hz`, `imu_age_s` | accelerometer sample rate and age of the newest sample |
+| `vesc_age_s`, `vesc_errors` | age of the newest VESC telemetry and count of bad UART frames |
+| `log` | CSV file of the current run |
+
+`a1x_g`, `rms_g` and `ns_g` turn amber at 70 % of their trip limit; `fault` turns red on any VESC fault.
+
+**Balance**: the balance-run buttons, the table of recorded runs (`a1x_g`, phase, rpm, revolutions averaged), the computed correction and the list of fitted masses. See Balancing below.
+
+**Plots**
+
+| Plot | Shows |
+|---|---|
+| rpm vs time | last 120 s of `rpm`, `rpm_cmd`, `rpm_target`; `rpm_avoid` bands shaded |
+| vibration vs time (g) | `a1x_g`, `rms_g`, `ns_g` with the trip limits as dashed lines |
+| a1x_g vs rpm (resonance map) | every sample of this session as a dot, 1x amplitude against rpm; a resonance is a peak; `rpm_avoid` bands shaded |
+| spectrum (g peak) | the current vibration spectrum; vertical lines at 1x and its harmonics, dashed line at the non-synchronous peak |
+| 1x vector | the live 1x vibration as amplitude and phase, plus the vector of each balance run; balancing moves the live vector to the centre |
+| events | timestamped log of runs, pauses, retreats, trips and config changes |
+
+**Config (povd.conf)**: every key with its description; **Save** writes it to `povd.conf`. Keys marked "restart to apply" are read once at start.
 
 ## Speed and protection
 
 **Modes:** `idle`, `run`, `stop`, `trip`.
 
+- **Launch (off by default, `launch_rpm = 0`):** when on, from standstill Run drives the motor at `launch_current_a` until the rotor passes `launch_rpm`, then switches to rpm control. This skips rpm control in the rough low-speed band. Targets below `launch_rpm` are raised to it. Soft trip if `launch_rpm` is not reached within `launch_timeout_s`. `launch_rpm = 0` turns launch off.
 - **Run** ramps `rpm_cmd` toward `rpm_target`:
-  - starts from `rpm_start`;
-  - goes up at `ramp_rate_rpm_s` and down at `decel_rpm_s`.
-- **Stop** ramps down to `rpm_release`, then sets 0 A so the rotor coasts.
+  - starts from the measured rpm (no step; the VESC runs on the motor's hall sensors at low speed);
+  - goes up at `ramp_rate_rpm_s`;
+  - a lower target (new Run, retreat, band edge) is reached by coasting at 0 A, then rpm control resumes.
+- **Stop** sets 0 A; the rotor coasts to idle.
+- **The rotor is never braked.** Stop, every trip and every slow-down are a coast: no braking torque on the hub threads and no regen into the supply.
 
 | Condition | Key | Action |
 |---|---|---|
@@ -117,7 +210,9 @@ Stand-alone checks for each piece of hardware, no `povd_ctl` needed. `scp` them 
 | Broadband RMS 2–200 Hz | `vib_rms_limit_g` / `vib_hard_limit_g` | soft / hard trip |
 | Largest non-synchronous peak (ground resonance, flutter, loose parts) | `vib_nonsync_limit_g` | soft trip |
 | Non-synchronous peak growing exponentially | `vib_growth_limit_s` | soft trip |
-| 1x rising faster than rpm^N while ramping (resonance ahead) | `vib_1x_slope_limit` | ramp pauses: Resume (pause disabled until next Run) or Stop |
+| 1x rising faster than rpm^N while ramping (resonance ahead) | `vib_1x_slope_limit`, `resonance_action` | `pause`: ramp holds; Resume (no further pauses this run) or Stop. `retreat`: drops `resonance_retreat_rpm`, suggests a band `resonance_band_rpm` wide; Add band and continue, Resume, or Stop |
+| Non-synchronous peak growing, with `resonance_action = retreat` | `vib_growth_limit_s` | first time: retreat as above; growing again after the retreat: soft trip |
+| Listed resonance bands | `rpm_avoid`, `avoid_cross_rpm_s` | a target inside a band moves to the nearer edge; ramps cross bands at `avoid_cross_rpm_s`; slope and growth checks are skipped while crossing (absolute limits still trip). Bands are shaded on the rpm and resonance-map plots |
 | rpm not following the command | `rpm_track_err_pct`, `rpm_track_time_s` | soft trip |
 | Motor current for 0.5 s | `motor_current_limit_a` | soft trip |
 | FET / motor temperature | `temp_fet_limit_c`, `temp_motor_limit_c` | soft trip |
@@ -127,12 +222,7 @@ Stand-alone checks for each piece of hardware, no `povd_ctl` needed. `scp` them 
 | No browser connected while running | `ui_deadman_s` | soft trip |
 | E-STOP button | | hard trip |
 
-**Trip actions:**
-- Soft trips use `trip_action`:
-  - `ramp_down` (default): decelerate at `decel_rpm_s`, then coast.
-  - `coast`: 0 A.
-  - `brake`: `brake_current_a`.
-- Hard trips use `trip_hard_action`: `coast` (default) or `brake`.
+**Trip action:** soft and hard trips both set 0 A and the rotor coasts.
 - A trip latches. Reset trip is accepted once the rotor is below `rpm_release`.
 
 Use **Stop** or **E-STOP** to leave a resonance. Ground resonance is limited to a speed band, so dropping rpm ends it; holding speed inside it does not.
@@ -174,6 +264,7 @@ In simulation, Record fitted applies the mass to the simulated rotor. The simula
 
 `--sim` replaces the hardware with a model:
 - 1.2 g unbalance at 100 mm;
+- a motor that accelerates on a current command (launch) and coasts at 0 A;
 - a 4 Hz rigid-body mount mode and a 27.5 Hz structural mode, peaking near 1650 rpm;
 - an unstable non-synchronous mode between 1700 and 1850 rpm;
 - 9 mg sensor noise.
@@ -189,6 +280,8 @@ The simulated VESC is driven through the real UART protocol code. Use it to try 
 | `povd_ctl/opr.py` | once-per-rev GPIO edges (libgpiod v1 and v2) |
 | `povd_ctl/analysis.py` | 1x lock-in, spectrum, RMS, non-synchronous peak, growth and slope estimators |
 | `povd_ctl/balance.py` | vector and 4-run balancing, split onto fixed positions |
-| `povd_ctl/controller.py` | modes, ramp, trips, balance-run sequencing, CSV log |
+| `povd_ctl/controller.py` | modes, ramp, coast, launch, retreat, trips, balance-run sequencing, CSV log |
+| `povd_ctl/avoid.py` | `rpm_avoid` band parsing and target adjustment |
 | `povd_ctl/web.py`, `static/index.html` | aiohttp server and the UI |
 | `povd_ctl/sim.py` | simulator |
+| `systemd/povd-ctl.service` | systemd unit: start at boot |

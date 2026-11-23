@@ -5,6 +5,9 @@
 #include "esp_console.h"
 #include "esp_system.h"
 #include "sdkconfig.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
 #include "povd.h"
 
 const char *render_pattern_names(void);
@@ -16,6 +19,10 @@ int povd_set(const char *key, const char *val, char *msg, int msg_size)
     if (!strcmp(key, "buck") && val) {
         buck_set(atoi(val) != 0);
         printf("buck %d\n", buck_get());
+        return 0;
+    }
+    if (!strcmp(key, "zero")) {
+        angle_zero();
         return 0;
     }
     if (!strcmp(key, "time") && val) {
@@ -109,6 +116,19 @@ static int cmd_status(int argc, char **argv) { status_print(); return 0; }
 
 static int cmd_view(int argc, char **argv) { render_view(); return 0; }
 
+static int cmd_pins(int argc, char **argv)
+{
+    // raw levels, sampled 20 times over 2 s: block and unblock the sensor while it runs
+    for (int i = 0; i < 20; i++) {
+        printf("ENC_A(IO%d)=%d  ENC_B(IO%d)=%d  BUCK_EN(IO%d)=%d\n", PIN_ENC_A, gpio_get_level(PIN_ENC_A),
+               PIN_ENC_B, gpio_get_level(PIN_ENC_B), PIN_BUCK_EN, gpio_get_level(PIN_BUCK_EN));
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return 0;
+}
+
+static int cmd_zero(int argc, char **argv) { angle_zero(); printf("counts zeroed\n"); return 0; }
+
 static int cmd_restart(int argc, char **argv) { esp_restart(); return 0; }
 
 static void reg(const char *name, const char *help, int (*fn)(int, char **))
@@ -144,6 +164,8 @@ void console_start(void)
     reg("status", "rpm, sync, output timing, buck, current, wifi", cmd_status);
     reg("view", "print the rendered image (blade 1, strip 1) as colour blocks", cmd_view);
     reg("wifi", "wifi: show; wifi <ssid> [password]: join and save (quote names with spaces)", cmd_wifi);
+    reg("pins", "raw ENC_A / ENC_B / BUCK_EN levels for 2 s", cmd_pins);
+    reg("zero", "clear revs, enc_a_edges, enc_b_edges and quad_count", cmd_zero);
     reg("restart", "reboot", cmd_restart);
     esp_console_register_help_command();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));

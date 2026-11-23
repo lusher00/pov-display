@@ -1,6 +1,7 @@
 """Web UI: static page + one websocket carrying telemetry out and commands in."""
 import asyncio, json, os, time, math
 from aiohttp import web
+from . import avoid as AV
 
 STATIC = os.path.join(os.path.dirname(__file__), 'static')
 
@@ -70,12 +71,22 @@ class Server:
         if c == 'reset':
             return ctl.reset()
         if c == 'set':
+            val = m['value']
+            if m['key'] == 'rpm_avoid':
+                val = AV.fmt(AV.parse(val))          # ValueError -> error reply
+            if m['key'] == 'resonance_action' and val not in ('pause', 'retreat'):
+                return dict(error='resonance_action: pause or retreat')
             with ctl.lock:
-                v = self.cfg.set(m['key'], m['value'])
+                v = self.cfg.set(m['key'], val)
             if m.get('save', True):
                 self.cfg.save()
             asyncio.get_event_loop().create_task(self.broadcast(dict(type='config', items=self.cfg.describe())))
             return dict(key=m['key'], value=v)
+        if c == 'avoid_add':
+            v = ctl.avoid_add(float(m['lo']), float(m['hi']), m.get('resume', True))
+            self.cfg.save()
+            asyncio.get_event_loop().create_task(self.broadcast(dict(type='config', items=self.cfg.describe())))
+            return dict(key='rpm_avoid', value=v)
         if c == 'bal_run':
             return ctl.bal_start(m['label'])
         if c == 'bal_fit':

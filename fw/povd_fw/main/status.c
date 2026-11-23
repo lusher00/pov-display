@@ -1,6 +1,7 @@
 // status snapshot, as console text and as JSON for the web page
 #include <stdio.h>
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "povd.h"
 
 typedef struct {
@@ -28,6 +29,26 @@ static void snapshot(snap_t *s, rate_t *r)
     s->i_mv = i_in_mv();
 }
 
+const char *reset_reason_str(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "power-on";
+    case ESP_RST_SW:        return "software (restart command)";
+    case ESP_RST_PANIC:     return "panic (crash)";
+    case ESP_RST_INT_WDT:   return "interrupt watchdog";
+    case ESP_RST_TASK_WDT:  return "task watchdog";
+    case ESP_RST_WDT:       return "other watchdog";
+    case ESP_RST_BROWNOUT:  return "brownout (supply dip)";
+    case ESP_RST_USB:       return "USB (monitor/flash reset)";
+    case ESP_RST_EXT:       return "external pin";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    default:                return "other";
+    }
+}
+
+// rotation seen from the front (the viewing side). Swap the two strings if it reads backwards.
+static const char *dir_str(int dir) { return dir >= 0 ? "CW" : "CCW"; }
+
 void status_print(void)
 {
     static rate_t r;
@@ -35,9 +56,11 @@ void status_print(void)
     snapshot(&s, &r);
     printf("rpm               %.1f\n", s.a.rpm);
     printf("synced            %d\n", s.a.valid);
-    printf("revs              %lu\n", (unsigned long)s.a.revs);
-    printf("enc_a_edges       %lu\n", (unsigned long)s.a.enc_a_edges);
-    printf("enc_b_edges       %lu\n", (unsigned long)s.a.enc_b_edges);
+    printf("revs              %ld\n", (long)s.a.revs);
+    printf("enc_a_edges       %ld\n", (long)s.a.enc_a_edges);
+    printf("enc_b_edges       %ld\n", (long)s.a.enc_b_edges);
+    printf("quad_count        %ld   (120 per rev)\n", (long)s.a.quad_count);
+    printf("dir               %s\n", dir_str(s.a.dir));
     printf("columns_sent/s    %.0f   (since the last status)\n", s.cols_s);
     printf("columns_skipped/s %.0f\n", s.skip_s);
     printf("t_column_us       %.1f   (one column on the bus at clk_mhz)\n", s.t_col_us);
@@ -46,6 +69,8 @@ void status_print(void)
     printf("buck              %d\n", s.buck);
     printf("I_IN_mV           %d\n", s.i_mv);
     printf("wifi              %s\n", wifi_ip());
+    printf("uptime_s          %lld\n", esp_timer_get_time() / 1000000);
+    printf("reset_reason      %s\n", reset_reason_str());
 }
 
 int status_json(char *buf, int size)
@@ -54,10 +79,10 @@ int status_json(char *buf, int size)
     snap_t s;
     snapshot(&s, &r);
     return snprintf(buf, size,
-        "{\"rpm\":%.1f,\"synced\":%d,\"revs\":%lu,\"enc_a_edges\":%lu,\"enc_b_edges\":%lu,"
+        "{\"rpm\":%.1f,\"synced\":%d,\"revs\":%ld,\"enc_a_edges\":%ld,\"enc_b_edges\":%ld,\"quad_count\":%ld,\"dir\":\"%s\","
         "\"columns_sent_s\":%.0f,\"columns_skipped_s\":%.0f,\"t_column_us\":%.1f,\"column_period_us\":%.1f,"
-        "\"buck\":%d,\"I_IN_mV\":%d,\"ip\":\"%s\"}",
-        s.a.rpm, s.a.valid, (unsigned long)s.a.revs, (unsigned long)s.a.enc_a_edges,
-        (unsigned long)s.a.enc_b_edges, s.cols_s, s.skip_s, s.t_col_us, s.col_period_us,
-        s.buck, s.i_mv, wifi_ip());
+        "\"buck\":%d,\"I_IN_mV\":%d,\"ip\":\"%s\",\"uptime_s\":%lld,\"reset_reason\":\"%s\"}",
+        s.a.rpm, s.a.valid, (long)s.a.revs, (long)s.a.enc_a_edges,
+        (long)s.a.enc_b_edges, (long)s.a.quad_count, dir_str(s.a.dir), s.cols_s, s.skip_s, s.t_col_us, s.col_period_us,
+        s.buck, s.i_mv, wifi_ip(), esp_timer_get_time() / 1000000, reset_reason_str());
 }

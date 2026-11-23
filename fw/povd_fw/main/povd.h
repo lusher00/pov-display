@@ -28,7 +28,7 @@ typedef struct {
     int   strip_rev;         // 1 = chain starts at the tip
     int   columns_per_rev;   // angular resolution
     float clk_mhz;           // strip clock
-    int   slots;             // pulse positions per rev on ENC_A (1 = one index pulse)
+    int   slots;             // pulse positions per rev on ENC_A (hub disc: 32; 1 = one index pulse)
     int   missing;           // 1 = one position has no magnet: the pulse after the gap is angle 0
     float phase_deg;         // rotates the image
     int   mirror;            // 1 = flip rotation sense
@@ -59,11 +59,14 @@ typedef struct {
     bool     valid;      // rotor turning and (if missing=1) index seen
     float    frac;       // 0..1 angle since index
     float    rpm;
-    uint32_t revs;
-    uint32_t enc_a_edges, enc_b_edges;
+    int32_t  revs;                      // signed: counts down when turning the other way
+    int32_t  enc_a_edges, enc_b_edges;  // both edges, signed by direction
+    int32_t  quad_count;  // net quadrature count (120 per rev on the hub disc)
+    int      dir;         // +1 or -1 from the quadrature phase
 } angle_t;
 void angle_init(void);
 void angle_get(angle_t *a);
+void angle_zero(void);             // clear revs, edge counts and quad_count
 void angle_sim_update(void);       // start/stop the internal pulse generator from cfg.sim_rpm
 
 // leds.c
@@ -99,3 +102,4 @@ void console_start(void);
 // set a config key (or buck / time) and apply it; 0 ok, else msg says why. Used by console and web.
 int  povd_set(const char *key, const char *val, char *msg, int msg_size);
 void status_print(void);
+const char *reset_reason_str(void);

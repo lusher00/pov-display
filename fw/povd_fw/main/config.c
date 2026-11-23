@@ -60,8 +60,8 @@ void config_defaults(void)
     cfg.columns_per_rev = 90;        // QEMU build: no PSRAM, the image has to fit in internal RAM
 #endif
     cfg.clk_mhz = 10.0f;
-    cfg.slots = 1;
-    cfg.missing = 0;
+    cfg.slots = 32;
+    cfg.missing = 1;
     cfg.phase_deg = 0;
     cfg.mirror = 0;
     cfg.bright = 3;

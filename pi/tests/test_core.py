@@ -105,3 +105,101 @@ def test_pulse_single_magnet():
     for k in range(10):
         pb.push(k * 0.05)
     assert len(pb.t) == 10 and abs(pb.rpm() - 1200) < 1e-6
+
+
+# ---------------------------------------------------------------- rpm_avoid / retreat
+from povd_ctl import avoid as AV
+
+
+def test_avoid_parse_merge_clear():
+    b = AV.parse(' 900-950, 580-520 ,560-600')
+    assert b == [(520, 600), (900, 950)]
+    assert AV.fmt(b) == '520-600,900-950'
+    assert AV.clear_target(530, b) == 520 and AV.clear_target(590, b) == 600
+    assert AV.clear_target(700, b) == 700 and AV.clear_target(520, b) == 520
+    assert AV.add('', 700, 650) == '650-700'
+    assert AV.add('1755-1855', 1740, 1840) == '1740-1855'
+
+
+class _Vesc:
+    def __init__(self):
+        self.values, self.values_t, self.cmd = None, 0.0, None
+
+    def set_command(self, k, v):
+        self.cmd = (k, v)
+
+
+def _ctl(tmp_path, **kv):
+    from povd_ctl.config import Config
+    from povd_ctl.controller import Controller
+    cfg = Config(str(tmp_path / 'povd.conf'))
+    for k, v in kv.items():
+        cfg.set(k, v)
+    c = Controller(cfg, _Vesc(), None, None, False)
+    c.mode, c.rpm_cmd = 'run', 400.0
+    return c
+
+
+def test_ramp_skips_band_fast(tmp_path):
+    c = _ctl(tmp_path, rpm_avoid='500-600', ramp_rate_rpm_s=50, avoid_cross_rpm_s=200)
+    c.rpm_target = 550                      # inside: goes to the nearer edge (500; tie -> low)
+    for _ in range(100):
+        c.drive(0.05)
+    assert c.rpm_cmd == 500
+    c.rpm_target = 800
+    t = 0.0
+    while c.rpm_cmd < 600:
+        c.drive(0.05); t += 0.05
+    assert t < 0.6                          # 100 rpm at 200 rpm/s, not 2 s at 50 rpm/s
+
+
+def test_retreat_and_add_band(tmp_path):
+    c = _ctl(tmp_path, resonance_action='retreat', resonance_retreat_rpm=50, resonance_band_rpm=100)
+    c.rpm_target = 1000
+    c.retreat('test')
+    assert c.paused and c.rpm_target == 350 and c.suggest == (400, 500)
+    for _ in range(20):
+        c.drive(0.05)
+    assert c.rpm_cmd < 400                  # slows down while paused
+    c.avoid_add(400, 500)
+    assert c.cfg['rpm_avoid'] == '400-500' and not c.paused and c.rpm_target == 1000
+
+
+def test_launch_current_then_rpm(tmp_path):
+    import time as _t
+    c = _ctl(tmp_path, launch_rpm=320, launch_current_a=15)
+    c.mode, c.rpm_cmd = 'idle', 0.0
+    c._open_log = lambda: None
+    c.vesc.values = dict(erpm=0.0)
+    c.vesc.values_t = _t.monotonic()
+    c.start_run(200)                         # below launch_rpm -> raised to 320
+    assert c.launching and c.rpm_target == 320
+    c.start_run(500)
+    c.drive(0.05)
+    assert c.vesc.cmd == ('current', 15)
+    k = c.cfg['motor_pole_pairs'] * c.cfg['belt_ratio']
+    c.vesc.values = dict(erpm=330 * k)
+    c.drive(0.05)
+    assert not c.launching and c.vesc.cmd[0] == 'rpm'
+    c.rpm_cmd = 500.0
+    c.vesc.values = dict(erpm=500 * k)
+    c.start_run(400)                         # lower target: coast, never brake
+    c.drive(0.05)
+    assert c.vesc.cmd == ('current', 0.0) and c.mode == 'run'
+    c.vesc.values = dict(erpm=399 * k)
+    c.drive(0.05); c.drive(0.05)
+    assert c.vesc.cmd[0] == 'rpm' and c.rpm_cmd == 400
+    c.stop()
+    c.drive(0.05)
+    assert c.vesc.cmd == ('current', 0.0)   # stop is a coast from any speed
+
+
+def test_launch_timeout_trips(tmp_path):
+    import time as _t
+    c = _ctl(tmp_path, launch_rpm=320, launch_timeout_s=0.0)
+    c.mode, c.rpm_cmd = 'idle', 0.0
+    c._open_log = lambda: None
+    c.vesc.values = dict(erpm=100.0)
+    c.start_run(500)
+    c.drive(0.05)
+    assert c.mode == 'trip' and 'launch' in c.trip_reason
