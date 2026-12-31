@@ -13,11 +13,11 @@ KiCad project in [`hw/povd-hub/`](hw/povd-hub/), design notes in [`docs/hub-boar
 
 ## Simulator
 
-[![Rotor simulator spinning up until the picture forms](docs/img/povd-sim.gif)](tools/sim/README.md)
+[![Rotor simulator spinning up until the picture forms](docs/img/povd-sim.gif)](https://lusher00.github.io/pov-display/tools/sim/povd-sim.html)
 
-[`tools/sim/povd-sim.html`](tools/sim/povd-sim.html) is a single file. To run it, download it and open it in a browser. The controls are described in [`tools/sim/README.md`](tools/sim/README.md).
+**[Run the simulator in your browser](https://lusher00.github.io/pov-display/tools/sim/povd-sim.html)**. The controls are described in [`tools/sim/README.md`](tools/sim/README.md).
 
-[![Simulator page: controls, display and readout](docs/img/povd-sim-page.png)](tools/sim/README.md)
+[![Simulator page: controls, display and readout](docs/img/povd-sim-page.png)](https://lusher00.github.io/pov-display/tools/sim/povd-sim.html)
 
 ## Layout
 
