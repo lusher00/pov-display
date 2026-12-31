@@ -378,7 +378,7 @@
 			(uuid "97b14bc8-1be0-4504-8496-692b55baffbe")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -3373,7 +3373,7 @@
 			(uuid "85fa6597-d02f-4c50-9fb2-f5d9caacdcb5")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -4758,7 +4758,7 @@
 			(uuid "de903229-e2fa-401a-9bdd-fe5941da99cb")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -6817,7 +6817,7 @@
 			(uuid "1eebbac3-03d1-4da4-957d-56b5262024ec")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_Micro-Fit_3.0_43045-1618_2x08-1MP_P3.00mm_Vertical.step"
+		(model "${KIPRJMOD}/3dmodels/Molex_Micro-Fit_43045-1618.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -10754,7 +10754,7 @@
 			(uuid "94276bbb-e4cf-4066-9731-b5586ba40e8d")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -10908,7 +10908,7 @@
 			(uuid "67995c49-cf78-4fb9-b537-fcb160957477")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -11062,7 +11062,7 @@
 			(uuid "316a7303-3430-430e-9600-329046765839")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -12724,7 +12724,7 @@
 			(uuid "2e4c7690-c392-4fd3-bec7-320d6cf1116d")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_AMASS.3dshapes/AMASS_XT30UPB-M_1x02_P5.0mm_Vertical.step"
+		(model "${KIPRJMOD}/3dmodels/AMASS_XT30UPB-M.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -14495,7 +14495,7 @@
 			(uuid "53ca7f35-0798-4d11-987b-2a589400f709")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -15341,7 +15341,7 @@
 			(uuid "5e254cb6-9131-4111-976c-845f5098d397")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -15655,7 +15655,7 @@
 			(uuid "9c07f56d-8b82-479b-bec4-8aad1e52c7e7")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -16628,7 +16628,7 @@
 			(uuid "03a11fbe-4add-427b-8112-fcee5ae8a0a4")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -19130,7 +19130,7 @@
 			(uuid "df93d4c0-f6ee-47d3-b3cc-7c16119a914d")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -20706,7 +20706,7 @@
 			(uuid "18d22f1e-6912-4696-87c3-8d636f932baa")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -23142,7 +23142,7 @@
 			(uuid "2931340a-b6dd-4e8b-9089-3d51a90e1f17")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -23672,7 +23672,7 @@
 			(uuid "dd6ba632-c410-4cb8-8128-ce76485b0fbe")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -25152,7 +25152,7 @@
 			(uuid "6495bd28-9c6f-4332-a2e9-c818167ecc06")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_Micro-Fit_3.0_43045-1618_2x08-1MP_P3.00mm_Vertical.step"
+		(model "${KIPRJMOD}/3dmodels/Molex_Micro-Fit_43045-1618.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -25564,6 +25564,17 @@
 			(uuid "e4d2c593-90d7-469b-976c-8661acbe427c")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/3dmodels/Waveshare_ESP32-S3-Zero.step"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Resistor_SMD:R_0603_1608Metric"
 		(layer "F.Cu")
@@ -25952,7 +25963,7 @@
 			(uuid "7e1d77fe-cab0-4664-b20d-628121637e34")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -26324,7 +26335,7 @@
 			(uuid "32184698-ee23-413e-8c2f-144f9690edbd")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5010-5014_Multipurpose.step"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5011.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -28073,7 +28084,7 @@
 			(uuid "139d060c-114f-468e-8a55-8643ed4329fd")
 		)
 		(embedded_fonts no)
-		(model "${KICAD6_3DMODEL_DIR}/TestPoint.3dshapes/TestPoint_Keystone_5015_Micro-Minature.wrl"
+		(model "${KIPRJMOD}/3dmodels/TestPoint_Keystone_5015.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -33572,7 +33583,7 @@
 			(uuid "b2329d2b-e5f1-4e0c-ba89-c9e990401790")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Fuse.3dshapes/Fuse_Littelfuse-NANO2-451_453.step"
+		(model "${KIPRJMOD}/3dmodels/Fuse_Littelfuse_NANO2.step"
 			(offset
 				(xyz 0 0 0)
 			)
