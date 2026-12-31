@@ -2,6 +2,23 @@
 
 Rotor POV LED display: two heli blades, up to 4 clocked LED strips per blade, ESP32-S3 (Waveshare ESP32-S3-Zero) on a hub board, 24 V in through a brush slip ring, quadrature encoder disk for angle.
 
+## Hub board
+
+| Top | Bottom |
+|---|---|
+| [![Hub board, top, angled](hw/povd-hub/renders/povd-hub-top-angled.png)](hw/povd-hub/renders/povd-hub-top-angled.png) | [![Hub board, bottom, angled](hw/povd-hub/renders/povd-hub-bottom-angled.png)](hw/povd-hub/renders/povd-hub-bottom-angled.png) |
+| [![Hub board, top](hw/povd-hub/renders/povd-hub-top.png)](hw/povd-hub/renders/povd-hub-top.png) | [![Hub board, bottom](hw/povd-hub/renders/povd-hub-bottom.png)](hw/povd-hub/renders/povd-hub-bottom.png) |
+
+KiCad project in [`hw/povd-hub/`](hw/povd-hub/), design notes in [`docs/hub-board.md`](docs/hub-board.md).
+
+## Simulator
+
+[![Rotor simulator spinning up until the picture forms](docs/img/povd-sim.gif)](tools/sim/README.md)
+
+[`tools/sim/povd-sim.html`](tools/sim/povd-sim.html) is a single file. To run it, download it and open it in a browser. The controls are described in [`tools/sim/README.md`](tools/sim/README.md).
+
+[![Simulator page: controls, display and readout](docs/img/povd-sim-page.png)](tools/sim/README.md)
+
 ## Layout
 
 - `docs/hub-board.md`: hub board requirements, power budget, part selection, pin map
